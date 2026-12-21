@@ -1,0 +1,138 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>SEO Analyser</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px system-ui,sans-serif;background:#f3f5fb;color:#182038}
+header{background:linear-gradient(120deg,#3b5bdb,#7048e8);color:#fff;padding:36px 16px;text-align:center}
+main{max-width:900px;margin:auto;padding:16px}
+textarea{width:100%;max-width:560px;border:0;border-radius:10px;padding:12px;font:inherit}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:10px 22px;cursor:pointer;background:#182038;color:#fff}
+.cards{display:flex;flex-wrap:wrap;gap:12px}.card{background:#fff;border-radius:14px;padding:16px;box-shadow:0 2px 10px #0001}
+.cards .card{flex:1;min-width:150px}.card b{font-size:30px;color:#3b5bdb}
+.site{margin-top:14px;display:flex;gap:16px;align-items:flex-start}
+.ring{flex:none;width:72px;height:72px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--c) calc(var(--s)*1%),#e6e9f2 0)}
+.ring span{width:56px;height:56px;border-radius:50%;background:#fff;display:grid;place-items:center;font-weight:700}
+.site div:last-child{min-width:0;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;background:#fff;margin-top:14px;display:block;overflow-x:auto}td,th{padding:8px;border-bottom:1px solid #e6e9f2;text-align:left}
+.snip{background:#fff;border:1px solid #e6e9f2;border-radius:10px;padding:10px;max-width:600px}.snip b{display:block;color:#1a0dab;font-size:18px;font-weight:500}.snip small{color:#006621}
+@media print{button,textarea,input,header p{display:none}header{background:none;color:#000;padding:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.site{break-inside:avoid}}
+</style></head><body>
+<header><h1>SEO Analyser</h1><p>Enter up to 10 websites, one per line</p>
+<textarea id="urls" rows="4" placeholder="wordpress.org&#10;python.org"></textarea><br><br>
+<input id="kw" placeholder="Target keyword (optional)" style="border:0;border-radius:10px;padding:10px;font:inherit"> <button id="go">Analyse</button> <button id="dl" hidden>Download CSV</button> <button id="pdf" hidden>Save as PDF</button></header>
+<main><p id="msg" role="status"></p><div class="cards" id="stats"></div><div id="compare"></div><div id="list"></div>
+<p><small>Basic homepage checks with project-chosen weights. Not a Google ranking.</small></p></main>
+<script>
+const $=id=>document.getElementById(id);
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
+let results=[];
+function analyse(d){
+  const p=new DOMParser().parseFromString(d.html,'text/html');
+  const q=x=>p.querySelector(x),all=x=>[...p.querySelectorAll(x)];
+  const title=p.title.trim(),desc=(q('meta[name="description" i]')?.content||'').trim();
+  const body=p.body.cloneNode(true);body.querySelectorAll('script,style,noscript').forEach(e=>e.remove());
+  const words=(body.textContent.match(/\S+/g)||[]).length;
+  const host=new URL(d.url).hostname;
+  const links=all('a[href]').filter(a=>{try{const u=new URL(a.getAttribute('href'),d.url);return u.hostname===host}catch{return false}}).length;
+  const groups={
+    Content:[[title.length>=10&&title.length<=60,10,'Write a page title of 10-60 characters'],
+      [desc.length>=50&&desc.length<=160,10,'Add a meta description of 50-160 characters'],
+      [all('h1').length===1,7,'Use exactly one H1 heading'],
+      [!!q('h2'),4,'Add H2 subheadings'],
+      [words>=300,6,`Add more text (${words} words found)`],
+      [!all('img:not([alt])').length,6,`Add alt text to ${all('img:not([alt])').length} images`],
+      [links>=3,4,'Add more internal links']],
+    Technical:[[d.url.startsWith('https://'),10,'Use HTTPS'],
+      [!/noindex/i.test(q('meta[name="robots" i]')?.content||''),10,'Page is hidden from search engines (noindex)'],
+      [!!q('link[rel~="canonical" i]'),4,'Add a canonical link'],
+      [d.robots,3,'Add a robots.txt file'],[d.sitemap,5,'Add an XML sitemap'],
+      [!!p.documentElement.lang,3,'Set the page language'],
+      [!!q('meta[charset],meta[http-equiv="content-type" i]'),2,'Declare the character set'],
+      [!!q('script[type="application/ld+json"]'),4,'Add structured data']],
+    'Mobile & speed':[[!!q('meta[name="viewport" i]'),10,'Add a mobile viewport tag'],
+      [d.seconds<3,5,`Improve server response time (${d.seconds.toFixed(1)} s)`],
+      [d.html.length<500000,3,'Reduce HTML page size']],
+    Social:[[!!q('meta[property="og:title"]')&&!!q('meta[property="og:image"]'),4,'Add Open Graph title and image'],
+      [!!q('link[rel~="icon" i]'),2,'Declare a favicon']]};
+  const pct=c=>Math.round(100*c.reduce((s,x)=>s+(x[0]?x[1]:0),0)/c.reduce((s,x)=>s+x[1],0));
+  const tok=t=>t.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu)||[];
+  const text=tok(body.textContent);
+  const stop=new Set('the and for are you your with that this from our has have was will can all but not more any their its they them who what when how why also into about over out use get may one new his her been were than then there here which these those each other some such only just'.split(' '));
+  const count={};text.forEach(w=>{if(w.length>2&&!stop.has(w)&&!/^\d+$/.test(w))count[w]=(count[w]||0)+1});
+  const top=Object.entries(count).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([w,n])=>`${w}: ${n} (${(100*n/text.length).toFixed(1)}%)`);
+  const heads=all('h1,h2,h3,h4,h5,h6').map(h=>({level:+h.tagName[1],text:h.textContent.trim().replace(/\s+/g,' ')||'(empty heading)'}));
+  const kw=tok($('kw').value).join(' ');
+  if(kw){
+    const has=t=>(' '+tok(t||'').join(' ')+' ').includes(' '+kw+' ');
+    const used=(' '+text.join(' ')+' ').split(' '+kw+' ').length-1;
+    groups.Keyword=[[has(title),10,'Add the keyword to the page title'],
+      [has(desc),6,'Add the keyword to the meta description'],
+      [all('h1').some(h=>has(h.textContent)),8,'Add the keyword to the H1'],
+      [all('h2,h3').some(h=>has(h.textContent)),4,'Use the keyword in a subheading'],
+      [has(text.slice(0,100).join(' ')),4,'Mention the keyword in the first 100 words'],
+      [used>=2,4,`Use the keyword more in the text (found ${used} times)`],
+      [has(decodeURI(new URL(d.url).pathname+' '+host)),3,'Consider the keyword in the page address']];
+  }
+  const skipped=heads.some((h,i)=>i&&h.level>heads[i-1].level+1);
+  groups.Content.push([!skipped,3,'Do not skip heading levels'],[heads.every(h=>h.text!=='(empty heading)'),2,'Remove empty headings']);
+  const every=Object.values(groups).flat();
+  const cut=(t,n)=>t.length>n?t.slice(0,n-1)+'…':t;
+  return {top,heads,score:pct(every),
+    snip:{url:d.url,title:cut(title||'(no title)',60),desc:cut(desc||'No meta description. Search engines will pick text from the page.',160)},
+    cats:Object.fromEntries(Object.entries(groups).map(([n,c])=>[n,pct(c)])),parts:Object.entries(groups).map(([n,c])=>`${n}: ${pct(c)}`).join(' · '),
+    passed:every.filter(c=>c[0]).length,total:every.length,
+    issues:every.filter(c=>!c[0]).sort((a,b)=>b[1]-a[1]).map(c=>c[2])};
+}
+function show(r){
+  const card=el('div',undefined,'card site'),ring=el('div',undefined,'ring'),info=el('div');
+  const s=r.score;
+  ring.style.setProperty('--s',s??0);
+  ring.style.setProperty('--c',s>=80?'#2b8a3e':s>=50?'#e67700':'#c92a2a');
+  ring.append(el('span',s??'?'));
+  info.append(el('strong',r.site));
+  if(r.parts)info.append(el('p',`${r.passed} of ${r.total} checks passed · ${r.parts}`));
+  const ul=el('ul');
+  (r.issues.length?r.issues:['All checks passed']).forEach(i=>ul.append(el('li',i)));
+  if(r.snip){const b=el('div',undefined,'snip');b.append(el('small',r.snip.url),el('b',r.snip.title),el('div',r.snip.desc));info.append(el('p','Search preview (approximate)'),b)}
+  info.append(ul);
+  const box=(label,lines)=>{const d=el('details'),list=el('div');d.append(el('summary',label),list);lines.forEach(([t,pad])=>{const x=el('div',t);x.style.paddingLeft=pad+'px';list.append(x)});info.append(d)};
+  if(r.top){
+    box('Top keywords',r.top.map(t=>[t,0]));
+    box(`Heading outline (${r.heads.length})`,r.heads.slice(0,60).map(h=>[`H${h.level}  ${h.text}`,(h.level-1)*16]));
+  }card.append(ring,info);$('list').append(card);
+}
+$('go').onclick=async()=>{
+  const sites=$('urls').value.split(/[\s,]+/).filter(Boolean).slice(0,10);
+  if(!sites.length){$('msg').textContent='Enter at least one website.';return}
+  $('go').disabled=true;$('dl').hidden=true;$('list').replaceChildren();$('compare').replaceChildren();$('pdf').hidden=true;$('stats').replaceChildren();results=[];
+  for(const [n,site] of sites.entries()){
+    $('msg').textContent=`Checking ${n+1} of ${sites.length}…`;
+    let r;
+    try{
+      const res=await fetch('/api/fetch?url='+encodeURIComponent(site.includes('://')?site:'https://'+site));
+      const d=await res.json();
+      if(d.error)throw Error(d.error);
+      r={site,...analyse(d)};
+    }catch(e){r={site,score:null,issues:['Could not check: '+e.message]}}
+    results.push(r);show(r);
+  }
+  const ok=results.filter(r=>r.score!==null);
+  for(const [label,v] of [['Websites',results.length],['Average score',ok.length?Math.round(ok.reduce((a,r)=>a+r.score,0)/ok.length):'-'],['Need work (below 80)',ok.filter(r=>r.score<80).length]]){
+    const c=el('div',undefined,'card');c.append(el('b',v),el('div',label));$('stats').append(c);
+  }
+  if(ok.length>1){
+    const names=Object.keys(ok[0].cats),t=el('table');
+    [['Rank','Website','Score',...names],...[...ok].sort((a,b)=>b.score-a.score).map((r,i)=>[i+1,r.site,r.score,...names.map(n=>r.cats[n])])]
+      .forEach((row,i)=>{const tr=t.insertRow();row.forEach(v=>tr.append(el(i?'td':'th',v)))});
+    $('compare').append(el('h2','Comparison'),t);
+  }
+  $('pdf').hidden=false;
+  $('msg').textContent='Done';$('go').disabled=false;$('dl').hidden=false;
+};
+$('pdf').onclick=()=>{document.querySelectorAll('details').forEach(d=>d.open=true);print()};
+$('dl').onclick=()=>{
+  const q=v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+  const a=el('a');
+  a.href=URL.createObjectURL(new Blob([[['Website','Score','Fixes'],...results.map(r=>[r.site,r.score??'',r.issues.join('; ')])].map(x=>x.map(q).join(',')).join('\r\n')],{type:'text/csv'}));
+  a.download='seo_report.csv';a.click();
+};
+</script></body></html>
